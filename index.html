@@ -1,0 +1,636 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>포켓몬 수학 RPG - 교사용 실시간 학습·오답 대시보드</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --card: #1e293b;
+    --card-border: #334155;
+    --text: #f8fafc;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --gold: #fbbf24;
+    --green: #34d399;
+    --red: #f87171;
+    --purple: #c084fc;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Malgun Gothic', sans-serif; }
+  body { background: var(--bg); color: var(--text); min-height: 100vh; padding: 18px; }
+  .container { max-width: 1360px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+
+  /* 헤더 */
+  .topbar {
+    background: var(--card); border: 1px solid var(--card-border); border-radius: 12px;
+    padding: 14px 20px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;
+  }
+  .topbar h1 { font-size: 18px; color: var(--gold); display: flex; align-items: center; gap: 8px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  select, input[type="text"], button {
+    background: #0f172a; color: var(--text); border: 1px solid var(--card-border);
+    border-radius: 8px; padding: 7px 12px; font-size: 13px; outline: none;
+  }
+  button { cursor: pointer; font-weight: 600; transition: 0.15s; }
+  button:hover { border-color: var(--accent); }
+  .btn-primary { background: #0284c7; border-color: #0284c7; color: #fff; }
+  .btn-green { background: #059669; border-color: #059669; color: #fff; }
+  .btn-danger { background: #dc2626; border-color: #dc2626; color: #fff; }
+
+  /* KPI 카드 */
+  .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+  .kpi-card {
+    background: var(--card); border: 1px solid var(--card-border); border-radius: 12px;
+    padding: 14px 16px; display: flex; flex-direction: column; gap: 4px;
+  }
+  .kpi-label { font-size: 12px; color: var(--muted); }
+  .kpi-val { font-size: 24px; font-weight: 800; color: var(--accent); }
+  .kpi-sub { font-size: 11.5px; color: var(--muted); }
+
+  /* 2단 분석 그리드 */
+  .two-col { display: grid; grid-template-columns: 1.1fr 1fr; gap: 16px; }
+  @media (max-width: 980px) { .two-col { grid-template-columns: 1fr; } }
+
+@media (max-width: 640px) {
+  body { padding: 10px; }
+  .topbar { padding: 12px; }
+  .topbar h1 { font-size: 15px; }
+  .controls { width: 100%; }
+  .controls input[type="text"],
+  .controls select { flex: 1 1 140px; min-width: 0; }
+  .controls button { flex: 1 1 auto; padding: 8px 10px; font-size: 12px; }
+  .kpi-val { font-size: 20px; }
+  .hm-table { border-spacing: 4px; }
+  .hm-table td.unit-cell { font-size: 11.5px; padding: 6px 4px; }
+  .hm-cell { font-size: 11px; padding: 7px 3px; }
+}
+
+  .panel {
+    background: var(--card); border: 1px solid var(--card-border); border-radius: 12px;
+    padding: 16px; display: flex; flex-direction: column; gap: 12px;
+  }
+  .panel-title { font-size: 15px; font-weight: 700; color: var(--gold); display: flex; justify-content: space-between; align-items: center; }
+
+  /* 히트맵 테이블 */
+  .hm-table { width: 100%; border-collapse: separate; border-spacing: 6px; }
+  .hm-table th { font-size: 12px; color: var(--muted); padding: 4px; }
+  .hm-table td.unit-cell { font-size: 13px; font-weight: 700; color: #fff; padding: 6px 8px; }
+  .hm-cell {
+    text-align: center; padding: 8px 6px; border-radius: 8px; font-size: 12px; cursor: pointer;
+    border: 1px solid transparent; transition: 0.15s;
+  }
+  .hm-cell:hover { transform: scale(1.03); border-color: #fff; }
+  .hm-none { background: #0f172a; color: #475569; }
+  .hm-good { background: rgba(16, 185, 129, 0.22); color: #6ee7b7; border-color: rgba(16, 185, 129, 0.45); }
+  .hm-warn { background: rgba(245, 158, 11, 0.25); color: #fcd34d; border-color: rgba(245, 158, 11, 0.5); }
+  .hm-bad  { background: rgba(239, 68, 68, 0.30); color: #fca5a5; border-color: rgba(239, 68, 68, 0.65); font-weight: 700; }
+  .hm-active { outline: 2.5px solid #38bdf8; }
+
+  /* 문항 카드 */
+  .q-list { display: flex; flex-direction: column; gap: 8px; max-height: 410px; overflow-y: auto; padding-right: 4px; }
+  .q-item {
+    background: #0f172a; border: 1px solid var(--card-border); border-radius: 8px;
+    padding: 10px 12px; display: flex; flex-direction: column; gap: 5px;
+  }
+  .q-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; font-size: 11.5px; color: var(--muted); }
+  .q-desc { font-size: 13px; line-height: 1.5; color: #f1f5f9; }
+  .q-students { font-size: 11px; color: #fca5a5; }
+
+  /* 학생 테이블 */
+  .table-wrap { overflow-x: auto; }
+  table.stu-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .stu-table th, .stu-table td { padding: 10px 8px; border-bottom: 1px solid var(--card-border); text-align: left; white-space: nowrap; }
+  .stu-table th { color: var(--muted); font-size: 12px; cursor: pointer; }
+  .stu-table tr:hover { background: rgba(56, 189, 248, 0.08); cursor: pointer; }
+  .tag { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; margin-right: 3px; }
+  .tag-red { background: rgba(239,68,68,0.22); color: #fca5a5; }
+  .tag-yellow { background: rgba(245,158,11,0.22); color: #fcd34d; }
+  .tag-purple { background: rgba(192,132,252,0.22); color: #e9d5ff; }
+  .tag-green { background: rgba(16,185,129,0.22); color: #6ee7b7; }
+
+  /* 로그인 & 상세 모달 */
+  .overlay {
+    position: fixed; inset: 0; background: rgba(2, 6, 23, 0.88);
+    display: none; justify-content: center; align-items: center; z-index: 100; padding: 16px;
+  }
+  .modal-card {
+    background: var(--card); border: 1px solid var(--accent); border-radius: 14px;
+    width: 100%; max-width: 560px; max-height: 88vh; overflow-y: auto; padding: 20px;
+    display: flex; flex-direction: column; gap: 12px;
+  }
+</style>
+</head>
+<body>
+
+<div class="container">
+  <div class="topbar">
+    <h1>🎓 포켓몬 수학 RPG · 교사용 실시간 학습·오답 대시보드</h1>
+    <div class="controls">
+      <select id="class-filter" onchange="renderDashboard()">
+        <option value="all">전체 학급 통합</option>
+      </select>
+      <input type="text" id="student-search" placeholder="학번 또는 이름 검색..." oninput="renderDashboard()">
+      <button class="btn-primary" onclick="loadDashboardData()">🔄 새로고침</button>
+      <button class="btn-green" onclick="exportCsv()">📥 CSV 내보내기</button>
+      <button class="btn-danger" onclick="logoutAdmin()">로그아웃</button>
+    </div>
+  </div>
+
+  <!-- 4대 핵심 KPI -->
+  <div class="kpi-grid">
+    <div class="kpi-card">
+      <div class="kpi-label">대상 학생 / 오늘 접속</div>
+      <div class="kpi-val" id="kpi-students">-</div>
+      <div class="kpi-sub" id="kpi-cipher-sub">일일 주관식 특훈 참여: -</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">평균 도감 수집 / 배지 획득</div>
+      <div class="kpi-val" id="kpi-catch">-</div>
+      <div class="kpi-sub" id="kpi-badge-sub">4대 배지 챔피언: -</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">누적 문항 풀이 / 평균 오답률</div>
+      <div class="kpi-val" id="kpi-accuracy">-</div>
+      <div class="kpi-sub" id="kpi-weak-unit">최다 오답 단원: -</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">미정화 그림자 포켓몬 누적</div>
+      <div class="kpi-val" style="color:var(--purple);" id="kpi-shadow">-</div>
+      <div class="kpi-sub" id="kpi-alert-sub">지도 필요 학생: -</div>
+    </div>
+  </div>
+
+  <!-- 단원별×난이도별 히트맵 + 문항 분석 -->
+  <div class="two-col">
+    <div class="panel">
+      <div class="panel-title">
+        <span>📊 단원별 × 난이도별 오답 히트맵</span>
+        <button id="hm-reset-btn" style="display:none; font-size:11px; padding:3px 8px;" onclick="clearHeatmapFilter()">전체 문항 보기</button>
+      </div>
+      <div style="font-size:11.5px; color:var(--muted);">※ 셀을 클릭하면 오른쪽 패널에서 해당 단원·난이도의 실제 오답 문항과 틀린 학생 명단을 확인할 수 있습니다.</div>
+      <table class="hm-table">
+        <thead>
+          <tr>
+            <th style="text-align:left;">단원(대륙)</th>
+            <th>1단계 (기초)</th>
+            <th>2단계 (응용)</th>
+            <th>3단계 (심화)</th>
+          </tr>
+        </thead>
+        <tbody id="heatmap-tbody"></tbody>
+      </table>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">
+        <span id="q-panel-title">🔍 다빈도 오답 문항 분석 (TOP 10)</span>
+      </div>
+      <div class="q-list" id="question-analysis-list"></div>
+    </div>
+  </div>
+
+  <!-- 학생별 실시간 학습 현황 테이블 -->
+  <div class="panel">
+    <div class="panel-title">
+      <span>📋 학생별 개별 학습·오답 진단표 (행 클릭 시 개인 상세 리포트)</span>
+      <select id="sort-select" onchange="renderDashboard()">
+        <option value="id_asc">학번 오름차순</option>
+        <option value="wrong_desc">오답 횟수 많은 순</option>
+        <option value="shadow_desc">미정화 그림자 많은 순</option>
+        <option value="catch_desc">도감 수집 많은 순</option>
+      </select>
+    </div>
+    <div class="table-wrap">
+      <table class="stu-table">
+        <thead>
+          <tr>
+            <th>학번</th>
+            <th>이름</th>
+            <th>현재 위치</th>
+            <th>도감 / 배지</th>
+            <th>풀이 / 오답(오답률)</th>
+            <th>취약 단원</th>
+            <th>그림자</th>
+            <th>최근 접속</th>
+            <th>지도 진단</th>
+          </tr>
+        </thead>
+        <tbody id="student-tbody"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- 관리자 직접 접속 로그인 모달 -->
+<div class="overlay" id="admin-login-overlay">
+  <div class="modal-card" style="max-width:360px;">
+    <h2 style="font-size:17px; color:var(--gold);">🔐 교사용 관리자 인증</h2>
+    <p style="font-size:12px; color:var(--muted); line-height:1.5;">
+      Code.gs에 등록된 관리자 학번과 이름을 입력하면 대시보드 데이터가 로드됩니다.
+    </p>
+    <input type="text" id="adm-id-input" placeholder="관리자 학번">
+    <input type="text" id="adm-name-input" placeholder="관리자 이름">
+    <button class="btn-primary" onclick="submitAdminLogin()">대시보드 접속</button>
+    <div id="adm-login-msg" style="font-size:12px; color:var(--red);"></div>
+  </div>
+</div>
+
+<!-- 학생 개인 상세 진단 모달 -->
+<div class="overlay" id="student-detail-overlay" onclick="if(event.target===this) this.style.display='none'">
+  <div class="modal-card" id="student-detail-body"></div>
+</div>
+
+<script>
+  const DEFAULT_GAS_URL = "https://script.google.com/macros/s/AKfycbwAXTbwsq8N1AxHBCVI2DfJQr1vQnJ3XhmnHLrgFtoEHChHWu58LJMN133lM2pNRgBb/exec";
+  const GAS_URL = sessionStorage.getItem('pkm_gas_url') || DEFAULT_GAS_URL;
+
+  const ZONE_NAMES = {
+    grass: '🌿 초원(연두마을)',
+    water: '💧 물/호수',
+    snow: '❄️ 설원',
+    volcano: '🌋 화산',
+    sand: '🏜️ 사막',
+    cave: '🦇 동굴',
+    electric: '⚡ 도시(전기·에스퍼)',
+    sky: '🐉 천공(비행·드래곤)'
+  };
+
+  let rawUsers = [];
+  let rawBattles = [];
+  let rawMonsters = [];
+  let selectedZoneFilter = 'all';
+  let selectedPhaseFilter = 0;
+
+  function getKSTToday() {
+    const now = new Date();
+    const kst = new Date(now.getTime() + now.getTimezoneOffset() * 60000 + 9 * 3600000);
+    return kst.toISOString().slice(0, 10);
+  }
+
+  function submitAdminLogin() {
+    const id = document.getElementById('adm-id-input').value.trim();
+    const name = document.getElementById('adm-name-input').value.trim();
+    const msgEl = document.getElementById('adm-login-msg');
+    if (!id || !name) { msgEl.innerText = '관리자 학번과 이름을 모두 입력하세요.'; return; }
+    msgEl.innerText = '인증 확인 중...';
+
+    fetch(GAS_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify({ action: 'login', student_id: id, student_name: name })
+    })
+    .then(r => r.json())
+    .then(res => {
+      if (res && res.status === 'success' && res.role === 'admin' && res.admin_token) {
+        sessionStorage.setItem('pkm_admin_token', res.admin_token);
+        document.getElementById('admin-login-overlay').style.display = 'none';
+        loadDashboardData();
+      } else {
+        msgEl.innerText = '관리자 정보가 일치하지 않습니다.';
+      }
+    })
+    .catch(() => { msgEl.innerText = '서버 연결에 실패했습니다.'; });
+  }
+
+  function logoutAdmin() {
+    sessionStorage.removeItem('pkm_admin_token');
+    window.location.reload();
+  }
+
+  function loadDashboardData() {
+    const token = sessionStorage.getItem('pkm_admin_token');
+    if (!token) {
+      document.getElementById('admin-login-overlay').style.display = 'flex';
+      return;
+    }
+
+    fetch(GAS_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify({ action: 'admin_dashboard', admin_token: token })
+    })
+    .then(r => r.json())
+    .then(res => {
+      if (!res || res.status !== 'success') {
+        sessionStorage.removeItem('pkm_admin_token');
+        document.getElementById('admin-login-overlay').style.display = 'flex';
+        document.getElementById('adm-login-msg').innerText = res.message || '인증이 만료되었습니다.';
+        return;
+      }
+      // 테스트용 1~2자리 계정 제외하고 실제 학생(4자리 이상 학번)만 필터
+      rawUsers = (res.users || []).filter(u => String(u.student_id || '').trim().length >= 4);
+      rawBattles = res.battles || [];
+      rawMonsters = res.monsters || [];
+
+      populateClassDropdown();
+      renderDashboard();
+    })
+    .catch(err => alert('데이터 로딩 오류: ' + err));
+  }
+
+  function populateClassDropdown() {
+    const sel = document.getElementById('class-filter');
+    const prev = sel.value;
+    const classes = [...new Set(rawUsers.map(u => String(u.student_id).slice(0, 3)))].sort();
+    sel.innerHTML = `<option value="all">전체 학급 통합 (${rawUsers.length}명)</option>`;
+    classes.forEach(c => {
+      if (!/^\d{3}$/.test(c)) return;
+      const grade = Number(c[0]);
+      const cls = Number(c.slice(1));
+      const cnt = rawUsers.filter(u => String(u.student_id).startsWith(c)).length;
+      sel.innerHTML += `<option value="${c}">${grade}학년 ${cls}반 (${cnt}명)</option>`;
+    });
+    if ([...sel.options].some(o => o.value === prev)) sel.value = prev;
+  }
+
+  function clearHeatmapFilter() {
+    selectedZoneFilter = 'all';
+    selectedPhaseFilter = 0;
+    document.getElementById('hm-reset-btn').style.display = 'none';
+    renderDashboard();
+  }
+
+  function selectHeatmapCell(zone, phase) {
+    selectedZoneFilter = zone;
+    selectedPhaseFilter = phase;
+    document.getElementById('hm-reset-btn').style.display = 'inline-block';
+    renderDashboard();
+  }
+
+  function renderDashboard() {
+    const classFilter = document.getElementById('class-filter').value;
+    const keyword = document.getElementById('student-search').value.trim().toLowerCase();
+    const sortMode = document.getElementById('sort-select').value;
+    const today = getKSTToday();
+
+    const battleById = {};
+    rawBattles.forEach(b => {
+      const id = String(b.qid || b.battle_id || b.id || '').trim();
+      if (id) battleById[id] = b;
+    });
+
+    const classUsers = rawUsers.filter(u => classFilter === 'all' || String(u.student_id).startsWith(classFilter));
+
+    // 학생별 가공 데이터 생성
+    const enriched = classUsers.map(u => {
+      const inv = u.inventory || {};
+      const qStats = inv.q_stats || {};
+      const shadows = inv.shadows || {};
+      const shadowList = Object.entries(shadows);
+      const captured = Array.isArray(u.captured_ids) ? u.captured_ids : [];
+      const badges = Array.isArray(u.badges) ? u.badges : [];
+
+      let attempts = 0, wrongs = 0;
+      const zoneWrongs = {};
+      Object.entries(qStats).forEach(([qid, pair]) => {
+        const a = Number(pair[0]) || 0;
+        const w = Number(pair[1]) || 0;
+        attempts += a;
+        wrongs += w;
+        const b = battleById[qid];
+        const z = b ? String(b.zone || b.zone_tag || 'grass').toLowerCase().trim() : 'grass';
+        zoneWrongs[z] = (zoneWrongs[z] || 0) + w;
+      });
+      shadowList.forEach(([, s]) => {
+        if (s && s.zone) {
+          const z = String(s.zone).toLowerCase().trim();
+          zoneWrongs[z] = (zoneWrongs[z] || 0) + 1;
+        }
+      });
+
+      const weakEntry = Object.entries(zoneWrongs).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1])[0];
+      const weakZone = weakEntry ? weakEntry[0] : '-';
+      const wrongRate = attempts > 0 ? Math.round((wrongs / attempts) * 100) : 0;
+
+      // 지도 판정
+      const alerts = [];
+      const lastLoginDate = String(u.last_login || '').slice(0, 10);
+      const daysDiff = lastLoginDate ? Math.floor((new Date(today) - new Date(lastLoginDate)) / 86400000) : 99;
+      if (daysDiff >= 3) alerts.push({ cls: 'tag-red', text: `미접속 ${daysDiff}일` });
+      if (shadowList.length >= 2) alerts.push({ cls: 'tag-purple', text: `그림자 ${shadowList.length}마리` });
+      if (captured.length >= 20 && badges.length === 0) alerts.push({ cls: 'tag-yellow', text: '배지 미도전' });
+      if (badges.length >= 2) alerts.push({ cls: 'tag-green', text: `배지 ${badges.length}개` });
+
+      return {
+        ...u,
+        capturedCount: captured.length,
+        badgeCount: badges.length,
+        badges,
+        attempts,
+        wrongs,
+        wrongRate,
+        shadowList,
+        weakZone,
+        alerts,
+        didTodayDrill: (inv.daily_drill_date === today && (Number(inv.daily_drill_count) || 0) > 0) || (inv.last_cipher_date === today)
+      };
+    });
+
+    // 1. KPI 업데이트
+    const todayActive = enriched.filter(u => String(u.last_login || '').startsWith(today)).length;
+    const drillDone = enriched.filter(u => u.didTodayDrill).length;
+    const avgCatch = enriched.length ? (enriched.reduce((s, u) => s + u.capturedCount, 0) / enriched.length).toFixed(1) : 0;
+    const champCount = enriched.filter(u => u.badgeCount >= 5).length;
+    const totAtt = enriched.reduce((s, u) => s + u.attempts, 0);
+    const totWrg = enriched.reduce((s, u) => s + u.wrongs, 0);
+    const avgWrongRate = totAtt > 0 ? Math.round((totWrg / totAtt) * 100) : 0;
+    const totShadows = enriched.reduce((s, u) => s + u.shadowList.length, 0);
+    const alertStudents = enriched.filter(u => u.alerts.some(a => a.cls !== 'tag-green')).length;
+
+    document.getElementById('kpi-students').innerText = `${enriched.length}명 / 오늘 ${todayActive}명`;
+    document.getElementById('kpi-cipher-sub').innerText = `오늘 주관식 특훈 참여: ${drillDone}명`;
+    document.getElementById('kpi-catch').innerText = `평균 ${avgCatch}마리`;
+    document.getElementById('kpi-badge-sub').innerText = `5대 배지 챔피언: ${champCount}명`;
+    document.getElementById('kpi-accuracy').innerText = `${totAtt}회 / 오답 ${avgWrongRate}%`;
+    document.getElementById('kpi-shadow').innerText = `${totShadows}마리`;
+    document.getElementById('kpi-alert-sub').innerText = `집중 지도 필요 학생: ${alertStudents}명`;
+
+    // 2. 단원별 × 난이도별 히트맵 & 문항별 집계
+    const matrix = {};
+    const qAgg = {}; // { qid: { row, att, wrg, wrongStudents: Set } }
+
+    enriched.forEach(u => {
+      const qStats = (u.inventory && u.inventory.q_stats) || {};
+      Object.entries(qStats).forEach(([qid, pair]) => {
+        const a = Number(pair[0]) || 0;
+        const w = Number(pair[1]) || 0;
+        const row = battleById[qid];
+        if (!row) return;
+        const z = String(row.zone || row.zone_tag || 'grass').toLowerCase().trim();
+        const p = Math.min(3, Math.max(1, Number(row.phase) || 1));
+
+        if (!matrix[z]) matrix[z] = { 1: [0, 0], 2: [0, 0], 3: [0, 0] };
+        matrix[z][p][0] += a;
+        matrix[z][p][1] += w;
+
+        if (w > 0) {
+          if (!qAgg[qid]) qAgg[qid] = { qid, zone: z, phase: p, row, att: 0, wrg: 0, students: new Set() };
+          qAgg[qid].att += a;
+          qAgg[qid].wrg += w;
+          qAgg[qid].students.add(`${u.student_id} ${u.student_name}`);
+        }
+      });
+    });
+
+    // 최다 오답 단원 KPI 갱신
+    const zoneOrder = Object.keys(matrix);
+    let topWeakUnit = '-';
+    let topWeakVal = 0;
+    zoneOrder.forEach(z => {
+      const wSum = matrix[z][1][1] + matrix[z][2][1] + matrix[z][3][1];
+      if (wSum > topWeakVal) { topWeakVal = wSum; topWeakUnit = `${ZONE_NAMES[z] || z} (${wSum}회)`; }
+    });
+    document.getElementById('kpi-weak-unit').innerText = `최다 오답 단원: ${topWeakUnit}`;
+
+    const hmBody = document.getElementById('heatmap-tbody');
+    hmBody.innerHTML = zoneOrder.length === 0
+      ? `<tr><td colspan="4" style="text-align:center; color:var(--muted); padding:24px;">아직 누적된 문항별 오답 통계가 없습니다.</td></tr>`
+      : zoneOrder.map(z => `
+        <tr>
+          <td class="unit-cell">${ZONE_NAMES[z] || z}</td>
+          ${[1, 2, 3].map(p => {
+            const [a, w] = matrix[z][p];
+            const rate = a > 0 ? Math.round((w / a) * 100) : 0;
+            const cls = a === 0 ? 'hm-none' : (rate === 0 ? 'hm-good' : (rate < 40 ? 'hm-warn' : 'hm-bad'));
+            const activeCls = (selectedZoneFilter === z && selectedPhaseFilter === p) ? 'hm-active' : '';
+            return `<td class="hm-cell ${cls} ${activeCls}" onclick="selectHeatmapCell('${z}', ${p})">${a === 0 ? '-' : `${w}/${a} (${rate}%)`}</td>`;
+          }).join('')}
+        </tr>
+      `).join('');
+
+    // 3. 문항 분석 리스트 렌더링
+    const qListEl = document.getElementById('question-analysis-list');
+    const qTitleEl = document.getElementById('q-panel-title');
+    let qItems = Object.values(qAgg);
+    if (selectedZoneFilter !== 'all') {
+      qItems = qItems.filter(q => q.zone === selectedZoneFilter && (selectedPhaseFilter === 0 || q.phase === selectedPhaseFilter));
+      qTitleEl.innerText = `🔍 [${ZONE_NAMES[selectedZoneFilter] || selectedZoneFilter} · ${selectedPhaseFilter}단계] 오답 문항`;
+    } else {
+      qTitleEl.innerText = `🔍 다빈도 오답 문항 분석 (TOP 10)`;
+    }
+    qItems.sort((a, b) => (b.wrg - a.wrg) || (b.students.size - a.students.size));
+
+    qListEl.innerHTML = qItems.length === 0
+      ? `<div style="text-align:center; color:var(--muted); padding:30px;">조건에 해당하는 오답 문항이 없습니다.</div>`
+      : qItems.slice(0, 10).map(q => {
+          const rate = Math.round((q.wrg / Math.max(1, q.att)) * 100);
+          const topic = q.row.sub_topic || q.row.subtopic || q.row['세부주제'] || '';
+          return `
+            <div class="q-item">
+              <div class="q-meta">
+                <span><b>${ZONE_NAMES[q.zone] || q.zone}</b> · ${q.phase}단계 ${topic ? '· ' + topic : ''}</span>
+                <span style="color:var(--red); font-weight:700;">오답 ${q.wrg}회 / 시도 ${q.att}회 (${rate}%)</span>
+              </div>
+              <div class="q-desc">${String(q.row.question || q.row.desc || '')}</div>
+              <div class="q-students">오답 학생(${q.students.size}명): ${[...q.students].join(', ')}</div>
+            </div>
+          `;
+        }).join('');
+
+    // 4. 학생별 테이블 렌더링
+    let filteredStu = enriched.filter(u =>
+      !keyword || String(u.student_id).includes(keyword) || String(u.student_name).toLowerCase().includes(keyword)
+    );
+    if (sortMode === 'wrong_desc') filteredStu.sort((a, b) => b.wrongs - a.wrongs);
+    else if (sortMode === 'shadow_desc') filteredStu.sort((a, b) => b.shadowList.length - a.shadowList.length);
+    else if (sortMode === 'catch_desc') filteredStu.sort((a, b) => b.capturedCount - a.capturedCount);
+    else filteredStu.sort((a, b) => String(a.student_id).localeCompare(String(b.student_id)));
+
+const badgeIcons = { water: '💧', snow: '❄️', city: '⚡', sky: '🐉', volcano: '🔥', sand: '🏜️' };
+    const stuBody = document.getElementById('student-tbody');
+    stuBody.innerHTML = filteredStu.map(u => `
+      <tr onclick="openStudentDetail('${u.student_id}')">
+        <td><b>${u.student_id}</b></td>
+        <td><b>${u.student_name}</b></td>
+        <td>${u.last_map || 'grass'}</td>
+        <td>${u.capturedCount}마리 · ${u.badges.map(b => badgeIcons[b] || '🏅').join('') || '-'}</td>
+        <td>${u.attempts}회 / <span style="color:var(--red); font-weight:700;">${u.wrongs}회 (${u.wrongRate}%)</span></td>
+        <td>${ZONE_NAMES[u.weakZone] || u.weakZone}</td>
+        <td>${u.shadowList.length > 0 ? `<span class="tag tag-purple">🟣 ${u.shadowList.length}마리</span>` : '-'}</td>
+        <td>${String(u.last_login || '-').slice(5, 16)}</td>
+        <td>${u.alerts.map(a => `<span class="tag ${a.cls}">${a.text}</span>`).join('') || '<span style="color:var(--muted);">정상</span>'}</td>
+      </tr>
+    `).join('');
+  }
+
+  function openStudentDetail(sid) {
+    const u = rawUsers.find(x => String(x.student_id) === String(sid));
+    if (!u) return;
+    const inv = u.inventory || {};
+    const shadows = inv.shadows || {};
+    const qStats = inv.q_stats || {};
+    const battleById = {};
+    rawBattles.forEach(b => {
+      const id = String(b.qid || b.battle_id || b.id || '').trim();
+      if (id) battleById[id] = b;
+    });
+
+    const shadowItems = Object.entries(shadows).map(([monId, s]) => {
+      const m = rawMonsters.find(x => Number(x.id) === Math.floor(Number(monId)));
+      return `<div class="q-item"><div class="q-meta"><span>🟣 ${m ? m.name : 'No.' + monId} (${s.zone || '-'})</span><span>정화 걸음: ${s.steps_walked || 0}/100보</span></div><div class="q-desc">${s.missedDesc || '문항 정보 없음'}</div></div>`;
+    }).join('') || '<div style="font-size:12px; color:var(--muted);">미정화 그림자 포켓몬이 없습니다.</div>';
+
+    const wrongQs = Object.entries(qStats)
+      .filter(([, pair]) => (Number(pair[1]) || 0) > 0)
+      .sort((a, b) => (Number(b[1][1]) || 0) - (Number(a[1][1]) || 0))
+      .slice(0, 8)
+      .map(([qid, pair]) => {
+        const b = battleById[qid] || {};
+        return `<div class="q-item"><div class="q-meta"><span>${ZONE_NAMES[String(b.zone || '').toLowerCase()] || b.zone || '-'} · ${b.phase || 1}단계</span><span style="color:var(--red);">오답 ${pair[1]}회 / 시도 ${pair[0]}회</span></div><div class="q-desc">${b.question || b.desc || qid}</div></div>`;
+      }).join('') || '<div style="font-size:12px; color:var(--muted);">누적 오답 문항 기록이 없습니다.</div>';
+
+    const totalPartnerSolves = Object.values(inv.partner_solves || {}).reduce((a, b) => a + (Number(b) || 0), 0);
+
+  document.getElementById('student-detail-body').innerHTML = `
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <h3 style="font-size:16px; color:var(--gold);">🧑‍🎓 ${u.student_id} ${u.student_name} 개별 학습 리포트</h3>
+      <button onclick="document.getElementById('student-detail-overlay').style.display='none'">닫기</button>
+    </div>
+    <div style="font-size:12px; color:var(--muted);">
+      도감 수집: <b>${(u.captured_ids || []).length}마리</b> · 보유 사탕: <b>🍬${u.candy_count || 0}개</b> · 최고 콤보: <b>${inv.max_combo || 0}연속</b> · 파트너 동행 풀이: <b>⚔️${totalPartnerSolves}문제</b>
+    </div>
+      <div style="font-size:13px; font-weight:700; color:var(--purple);">🟣 미정화 그림자 포켓몬 (최근 도주 오답)</div>
+      <div class="q-list" style="max-height:180px;">${shadowItems}</div>
+      <div style="font-size:13px; font-weight:700; color:var(--accent);">📌 개인 최다 오답 문항</div>
+      <div class="q-list" style="max-height:220px;">${wrongQs}</div>
+    `;
+    document.getElementById('student-detail-overlay').style.display = 'flex';
+  }
+
+  function exportCsv() {
+    const classFilter = document.getElementById('class-filter').value;
+    const rows = [['학번', '이름', '현재맵', '도감수', '배지수', '사탕', '총풀이수', '총오답수', '미정화그림자', '최근접속']];
+    rawUsers
+      .filter(u => classFilter === 'all' || String(u.student_id).startsWith(classFilter))
+      .forEach(u => {
+        const inv = u.inventory || {};
+        const qStats = inv.q_stats || {};
+        let att = 0, wrg = 0;
+        Object.values(qStats).forEach(p => { att += Number(p[0]) || 0; wrg += Number(p[1]) || 0; });
+        rows.push([
+          u.student_id,
+          u.student_name,
+          u.last_map || 'grass',
+          (u.captured_ids || []).length,
+          (u.badges || []).length,
+          u.candy_count || 0,
+          att,
+          wrg,
+          Object.keys(inv.shadows || {}).length,
+          u.last_login || ''
+        ]);
+      });
+
+    const csv = '\uFEFF' + rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `포켓몬수학_학습현황_${getKSTToday()}.csv`;
+    a.click();
+  }
+
+  window.addEventListener('DOMContentLoaded', loadDashboardData);
+</script>
+</body>
+</html>
