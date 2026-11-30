@@ -116,7 +116,8 @@
  }
  .modal-card {
  background: var(--card); border: 1px solid var(--accent); border-radius: 14px;
- width: 100%; max-width: 640px; max-height: 90vh; overflow-y: auto; padding: 20px;
+ width: 100%; max-width: 640px; max-height: 90vh; max-height: 90dvh; overflow-y: auto;
+ -webkit-overflow-scrolling: touch; padding: 20px;
  display: flex; flex-direction: column; gap: 12px;
  }
  .grant-box {
@@ -125,8 +126,32 @@
  }
  .grant-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
  .stu-dex-grid {
- display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
- gap: 8px; max-height: 320px; overflow-y: auto; padding-right: 2px;
+ display: grid;
+ grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+ gap: 8px;
+ min-height: 460px;
+ height: 520px;
+ max-height: 68dvh;
+ flex-shrink: 0;
+ overflow-y: auto;
+ -webkit-overflow-scrolling: touch;
+ overscroll-behavior: contain;
+ border: 1px solid var(--card-border);
+ border-radius: 10px;
+ padding: 8px;
+ background: rgba(15, 23, 42, 0.55);
+ }
+ .reset-checklist-box {
+ max-height: 190px; overflow-y: auto; -webkit-overflow-scrolling: touch;
+ overscroll-behavior: contain; display: flex; flex-direction: column; gap: 5px;
+ padding: 6px; border: 1px solid var(--card-border); border-radius: 8px; background: #1e293b;
+ }
+ .reset-check-item {
+ display: flex; align-items: center; gap: 8px; font-size: 11.5px; line-height: 1.35;
+ padding: 5px 7px; border-radius: 6px; background: #0f172a; cursor: pointer;
+ }
+ .reset-check-item input[type="checkbox"] {
+ width: 15px; height: 15px; accent-color: var(--accent); flex-shrink: 0; cursor: pointer;
  }
  .stu-dex-card {
  background: #0f172a; border: 1px solid var(--card-border); border-radius: 8px;
@@ -624,6 +649,7 @@
  }).join('') || '<div style="font-size:12px; color:var(--muted);">누적 오답 문항 기록이 없습니다.</div>';
 
  const totalPartnerSolves = Object.values(inv.partner_solves || {}).reduce((a, b) => a + (Number(b) || 0), 0);
+ const resettableCleared = getResettableClearedItems(u);
 
  document.getElementById('student-detail-body').innerHTML = `
  <div style="display:flex; justify-content:space-between; align-items:center;">
@@ -669,66 +695,49 @@
  </div>
  </div>
 
- <div style="font-size:13px; font-weight:700; color:var(--red);">🔄 완료한 퀘스트 · NPC 대화 초기화 (관장·레이드 제외)</div>
+ <div style="font-size:13px; font-weight:700; color:var(--purple);">🔄 완료한 퀘스트 · NPC 대화 체크리스트 초기화 (관장·레이드 제외)</div>
  <div class="grant-box">
  <div class="grant-row">
- <select id="reset-target-select-${u.student_id}" style="flex:1; min-width:170px;"></select>
- <button class="btn-primary" onclick="resetSingleClearedItem('${u.student_id}')">선택 초기화</button>
+ <select id="reset-kind-select-${u.student_id}" onchange="renderResetChecklist('${u.student_id}')" style="flex:1; min-width:140px;">
+ <option value="all">종류: 전체 (${resettableCleared.length})</option>
+ <option value="quest">종류: 퀘스트만</option>
+ <option value="npc">종류: NPC 대화·상자만</option>
+ </select>
+ <button type="button" onclick="toggleAllResetChecks('${u.student_id}', true)" style="padding:5px 9px; font-size:11.5px;">전체선택</button>
+ <button type="button" onclick="toggleAllResetChecks('${u.student_id}', false)" style="padding:5px 9px; font-size:11.5px;">선택해제</button>
  </div>
+ <div class="reset-checklist-box" id="reset-checklist-${u.student_id}"></div>
  <div class="grant-row">
- <button class="btn-danger" onclick="resetStudentQuestsOrNpcs('${u.student_id}', true, false)">퀘스트 전체 초기화</button>
- <button class="btn-danger" onclick="resetStudentQuestsOrNpcs('${u.student_id}', false, true)">NPC 대화 전체 초기화</button>
- <button class="btn-danger" onclick="resetStudentQuestsOrNpcs('${u.student_id}', true, true)">모두 초기화</button>
+ <button type="button" class="btn-danger" onclick="resetCheckedClearedItems('${u.student_id}')" style="flex:1;">선택 체크 항목 초기화</button>
+ <button type="button" class="btn-green" onclick="resetStudentQuestsOrNpcs('${u.student_id}', true, false)">퀘스트 전체</button>
+ <button type="button" class="btn-green" onclick="resetStudentQuestsOrNpcs('${u.student_id}', false, true)">NPC 전체</button>
  </div>
+ <div style="font-size:11px; color:var(--muted);">※ 관장·레이드 기록은 제외되며, 체크한 항목만 초기화됩니다.</div>
  </div>
 
  <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
  <span style="font-size:13px; font-weight:700; color:var(--green);">📖 학생 도감 (포획·강화·이로치·거대)</span>
- <div style="display:flex; gap:4px;">
- <input type="text" id="dex-search-input" placeholder="이름·번호 검색..." oninput="renderDetailDexGrid('${u.student_id}')" style="width:124px; padding:4px 8px; font-size:11.5px;">
+ <div style="display:flex; gap:4px; flex-wrap:wrap;">
+ <input type="text" id="dex-search-input" placeholder="이름·번호 검색..." oninput="renderDetailDexGrid('${u.student_id}')" style="width:120px; padding:4px 8px; font-size:11.5px;">
+ <select id="dex-own-filter-select" onchange="renderDetailDexGrid('${u.student_id}')" style="padding:4px 6px; font-size:11.5px;">
+ <option value="all">보유/미보유 전체</option>
+ <option value="owned">✅ 보유만</option>
+ <option value="uncaught">❓ 미보유</option>
+ </select>
  <select id="dex-filter-select" onchange="renderDetailDexGrid('${u.student_id}')" style="padding:4px 6px; font-size:11.5px;">
- <option value="all">전체</option>
- <option value="owned">보유만</option>
- <option value="giant">거대(10000+)</option>
+ <option value="all">등급·특수 전체</option>
+ <option value="shiny">✨ 이로치</option>
+ <option value="giant">👑 거대(10000+)</option>
+ <option value="legendary">★ 전설</option>
+ <option value="rare">★ 희귀</option>
+ <option value="upgradable">💪 강화가능</option>
  </select>
  </div>
  </div>
  <div class="stu-dex-grid" id="stu-detail-dex-grid"></div>
  `;
 
- const protectedNpcIds = new Set();
- const npcLabelById = {};
- rawNpcs.forEach(n => {
- const nid = String(n.id || n.npc_id || '').trim();
- const ntype = String(n.type || n.npc_type || '').toLowerCase().trim();
- if (!nid) return;
- if (ntype === 'gym' || ntype === 'raid') protectedNpcIds.add(nid);
- const nname = String(n.name || nid).trim();
- const nmap = String(n.map_id || '').trim();
- npcLabelById[nid] = `[NPC] ${nname}${nmap ? ' (' + nmap + ')' : ''} - ${nid}`;
- });
-
- const questLabelById = {};
- rawQuests.forEach(q => {
- const qid = String(q.quest_id || '').trim();
- if (!qid) return;
- questLabelById[qid] = `[퀘스트 ${q.step || 1}단계] ${q.title || qid} (${qid})`;
- });
-
- const resettableCleared = (Array.isArray(u.cleared_quests) ? u.cleared_quests : [])
- .map(x => String(x).trim())
- .filter(id => id && !protectedNpcIds.has(id) && !id.startsWith('raid_'));
-
- const resetSel = document.getElementById(`reset-target-select-${u.student_id}`);
- if (resetSel) {
- resetSel.innerHTML = resettableCleared.length > 0
- ? resettableCleared.map(id => {
- const label = questLabelById[id] || npcLabelById[id] || (id.startsWith('q_') ? `[퀘스트] ${id}` : `[NPC/기타] ${id}`);
- return `<option value="${id}">${label}</option>`;
- }).join('')
- : `<option value="">초기화 가능한 완료 항목이 없습니다</option>`;
- }
-
+ renderResetChecklist(u.student_id);
  renderDetailDexGrid(u.student_id);
  document.getElementById('student-detail-overlay').style.display = 'flex';
  }
@@ -742,8 +751,42 @@
  if (res.inventory && typeof res.inventory === 'object') {
  rawUsers[idx].inventory = res.inventory;
  }
+
+ const detailOverlay = document.getElementById('student-detail-overlay');
+ const isDetailOpen = detailOverlay && detailOverlay.style.display === 'flex';
+ const prevDexSearch = document.getElementById('dex-search-input')?.value ?? '';
+ const prevDexOwnFilter = document.getElementById('dex-own-filter-select')?.value ?? 'all';
+ const prevDexFilter = document.getElementById('dex-filter-select')?.value ?? 'all';
+ const prevDexScrollTop = document.getElementById('stu-detail-dex-grid')?.scrollTop ?? 0;
+ const prevModalScrollTop = document.getElementById('student-detail-body')?.scrollTop ?? 0;
+
  renderDashboard();
+
+ if (isDetailOpen) {
+ const candyValEl = document.getElementById('detail-candy-val');
+ if (candyValEl) candyValEl.innerText = String(rawUsers[idx].candy_count || 0);
+
+ const bpValEl = document.getElementById('detail-bp-val');
+ if (bpValEl) bpValEl.innerText = String(Number(rawUsers[idx].inventory?.bp) || 0);
+
+ if (typeof renderResetChecklist === 'function') {
+ renderResetChecklist(sid);
+ }
+ if (typeof renderDetailDexGrid === 'function') {
+ const searchEl = document.getElementById('dex-search-input');
+ const ownFilterEl = document.getElementById('dex-own-filter-select');
+ const filterEl = document.getElementById('dex-filter-select');
+ if (searchEl) searchEl.value = prevDexSearch;
+ if (filterEl) filterEl.value = prevDexFilter;
+ renderDetailDexGrid(sid);
+ const nextDexGrid = document.getElementById('stu-detail-dex-grid');
+ if (nextDexGrid) nextDexGrid.scrollTop = prevDexScrollTop;
+ }
+ const nextModalBody = document.getElementById('student-detail-body');
+ if (nextModalBody) nextModalBody.scrollTop = prevModalScrollTop;
+ } else {
  openStudentDetail(sid);
+ }
  }
 
  function sendAdminGrantPayload(sid, payload, successMsg) {
@@ -822,11 +865,89 @@
  );
  }
 
+ function getResettableClearedItems(u) {
+ const protectedNpcIds = new Set();
+ const npcLabelById = {};
+ const npcTypeById = {};
+ rawNpcs.forEach(n => {
+ const nid = String(n.id || n.npc_id || '').trim();
+ const ntype = String(n.type || n.npc_type || '').toLowerCase().trim();
+ if (!nid) return;
+ if (ntype === 'gym' || ntype === 'raid') protectedNpcIds.add(nid);
+ npcTypeById[nid] = ntype;
+ const nname = String(n.name || nid).trim();
+ const nmap = String(n.map_id || '').trim();
+ npcLabelById[nid] = `[NPC] ${nname}${nmap ? ' (' + nmap + ')' : ''} - ${nid}`;
+ });
+
+ const questLabelById = {};
+ rawQuests.forEach(q => {
+ const qid = String(q.quest_id || '').trim();
+ if (!qid) return;
+ questLabelById[qid] = `[퀘스트 ${q.step || 1}단계] ${q.title || qid} (${qid})`;
+ });
+
+ return (Array.isArray(u.cleared_quests) ? u.cleared_quests : [])
+ .map(x => String(x).trim())
+ .filter(id => id && !protectedNpcIds.has(id) && !id.startsWith('raid_') && npcTypeById[id] !== 'gym' && npcTypeById[id] !== 'raid')
+ .map(id => {
+ const isQuest = !!(questLabelById[id] || id.startsWith('q_') || id.startsWith('quest_'));
+ const label = questLabelById[id] || npcLabelById[id] || (isQuest ? `[퀘스트] ${id}` : `[NPC/기타] ${id}`);
+ return { id, kind: isQuest ? 'quest' : 'npc', label };
+ });
+ }
+
+ function renderResetChecklist(sid) {
+ const u = rawUsers.find(x => String(x.student_id) === String(sid));
+ const box = document.getElementById(`reset-checklist-${sid}`);
+ if (!u || !box) return;
+
+ const kindFilter = document.getElementById(`reset-kind-select-${sid}`)?.value || 'all';
+ const items = getResettableClearedItems(u).filter(it => kindFilter === 'all' || it.kind === kindFilter);
+
+ if (items.length === 0) {
+ box.innerHTML = `<div style="font-size:11px; color:var(--muted); padding:8px; text-align:center;">선택한 종류에 해당하는 완료 항목이 없습니다.</div>`;
+ return;
+ }
+
+ box.innerHTML = items.map(it => `
+ <label class="reset-check-item">
+ <input type="checkbox" class="reset-item-cb-${sid}" value="${it.id}">
+ <span>${it.label}</span>
+ </label>
+ `).join('');
+ }
+
+ function toggleAllResetChecks(sid, checked) {
+ document.querySelectorAll(`.reset-item-cb-${sid}`).forEach(cb => {
+ cb.checked = !!checked;
+ });
+ }
+
+ function resetCheckedClearedItems(sid) {
+ const checkedBoxes = [...document.querySelectorAll(`.reset-item-cb-${sid}:checked`)];
+ const targetIds = checkedBoxes.map(cb => cb.value);
+ if (targetIds.length === 0) {
+ alert('초기화할 퀘스트 또는 NPC 항목을 1개 이상 체크하세요.');
+ return;
+ }
+ const previewLabels = checkedBoxes.slice(0, 5).map(cb => cb.parentElement?.innerText?.trim() || cb.value);
+ const extraText = targetIds.length > 5 ? `\n...외 ${targetIds.length - 5}개` : '';
+ if (!confirm(`${sid} 학생의 체크된 ${targetIds.length}개 항목을 초기화하시겠습니까?\n\n${previewLabels.join('\n')}${extraText}`)) {
+ return;
+ }
+ sendAdminGrantPayload(
+ sid,
+ { op: 'reset_quests_npcs', target_ids: targetIds },
+ `${targetIds.length}개 항목 초기화 완료 (관장·레이드 제외)`
+ );
+ }
+
  function resetStudentQuestsOrNpcs(sid, resetQuests, resetNpcs) {
  const targetLabel = (resetQuests && resetNpcs)
  ? '퀘스트 및 NPC 대화'
  : (resetQuests ? '퀘스트' : 'NPC 대화');
- if (!confirm(`${sid} 학생의 [${targetLabel}] 기록을 초기화하시겠습니까?\n(관장 및 레이드 기록은 제외됩니다.)`)) {
+ if (!confirm(`${sid} 학생의 [${targetLabel}] 전체 기록을 초기화하시겠습니까?\n(관장 및 레이드 기록은 제외됩니다.)`)) {
  return;
  }
  sendAdminGrantPayload(
@@ -836,7 +957,7 @@
  reset_quests: !!resetQuests,
  reset_npcs: !!resetNpcs
  },
- `[${targetLabel}] 초기화 완료 (관장·레이드 제외)`
+ `[${targetLabel}] 전체 초기화 완료 (관장·레이드 제외)`
  );
  }
 
@@ -846,11 +967,13 @@
  if (!u || !grid) return;
 
  const q = (document.getElementById('dex-search-input')?.value || '').trim().toLowerCase();
+ const ownMode = document.getElementById('dex-own-filter-select')?.value || 'all';
  const mode = document.getElementById('dex-filter-select')?.value || 'all';
  const captured = (Array.isArray(u.captured_ids) ? u.captured_ids : []).map(Number);
  const inv = u.inventory || {};
  const upgrades = inv.upgrades || {};
  const shinies = Array.isArray(inv.shinies) ? inv.shinies.map(Number) : [];
+ const giantShinies = inv.giant_shinies || {};
 
  const list = rawMonsters.filter(m => {
  const idNum = Number(m.id);
@@ -859,11 +982,27 @@
  const matchQ = !q || nameStr.includes(q) || String(idNum).includes(q);
  if (!matchQ) return false;
 
- const isOwned = captured.includes(idNum) || captured.includes(10000 + idNum) || captured.some(c => Math.floor(c) === idNum && c % 1 > 0);
- if (mode === 'owned' && !isOwned) return false;
- if (mode === 'giant' && !captured.includes(10000 + idNum)) return false;
+ const baseId = Math.floor(idNum);
+ const giantId = 10000 + baseId;
+ const hasNormal = captured.includes(baseId);
+ const hasGiant = captured.includes(giantId);
+ const hasShinyForm = shinies.includes(baseId) || shinies.includes(giantId)
+ || Number(giantShinies[giantId]) > 0
+ || captured.some(c => Math.floor(c) === baseId && c % 1 > 0);
+ const isOwned = hasNormal || hasGiant || hasShinyForm;
+ const upgLv = Number(upgrades[giantId] ?? upgrades[baseId] ?? 0);
+ const tierStr = String(m.tier || '').toLowerCase().trim();
+
+ if (ownMode === 'owned' && !isOwned) return false;
+ if (ownMode === 'uncaught' && isOwned) return false;
+
+ if (mode === 'shiny') return hasShinyForm;
+ if (mode === 'giant') return hasGiant;
+ if (mode === 'legendary') return tierStr === 'legendary';
+ if (mode === 'rare') return tierStr === 'rare';
+ if (mode === 'upgradable') return isOwned && upgLv < 5;
  return true;
- }).slice(0, 60);
+ }).slice(0, 100);
 
  grid.innerHTML = list.map(m => {
  const baseId = Math.floor(Number(m.id));
