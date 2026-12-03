@@ -88,7 +88,7 @@
  .hm-active { outline: 2.5px solid #38bdf8; }
 
  /* 문항 카드 */
- .q-list { display: flex; flex-direction: column; gap: 8px; max-height: 410px; overflow-y: auto; padding-right: 4px; }
+ .q-list { display: flex; flex-direction: column; gap: 8px; max-height: 410px; overflow-y: auto; padding-right: 4px; flex-shrink: 0; }
  .q-item {
  background: #0f172a; border: 1px solid var(--card-border); border-radius: 8px;
  padding: 10px 12px; display: flex; flex-direction: column; gap: 5px;
@@ -482,10 +482,10 @@
  const classUsers = rawUsers.filter(u => classFilter === 'all' || String(u.student_id).startsWith(classFilter));
 
  const enriched = classUsers.map(u => {
- const inv = u.inventory || {};
- const qStats = inv.q_stats || {};
- const shadows = inv.shadows || {};
- const shadowList = Object.entries(shadows);
+ const inv = parseSafeInventory(u.inventory);
+ const qStats = parseSafeInventory(inv.q_stats);
+ const normalizedShadows = normalizeStudentShadows(inv.shadows);
+ const shadowList = normalizedShadows.map(s => [String(s.monId), { zone: s.unitLabel }]);
  const captured = Array.isArray(u.captured_ids) ? u.captured_ids : [];
  const badges = Array.isArray(u.badges) ? u.badges : [];
 
@@ -689,33 +689,208 @@
  `).join('');
  }
 
+ let stuDetailUnitFilter = 'all';
+ let stuDetailPhaseFilter = 0;
+ let stuDetailWrongItemsCache = [];
+
+ function parseSafeInventory(rawInv) {
+ if (!rawInv) return {};
+ if (typeof rawInv === 'string') {
+ try { return JSON.parse(rawInv); } catch (e) { return {}; }
+ }
+ return (typeof rawInv === 'object') ? rawInv : {};
+ }
+
+ function normalizeStudentShadows(rawShadows) {
+ const parsed = parseSafeInventory(rawShadows);
+ const entries = Array.isArray(parsed)
+ ? parsed.map((val, idx) => [String((val && (val.mon_id || val.monId || val.id)) || idx), val])
+ : Object.entries(parsed);
+
+ return entries
+ .filter(([, val]) => val !== null && val !== undefined && val !== false)
+ .map(([key, val]) => {
+ const s = (typeof val === 'object') ? val : { steps_walked: Number(val) || 0 };
+ const rawMonId = Number(s.mon_id ?? s.monId ?? s.monster_id ?? key);
+ const hasValidId = Number.isFinite(rawMonId) && rawMonId > 0;
+ const isGiant = hasValidId && rawMonId >= 10000 && rawMonId < 100000;
+ const baseId = hasValidId ? (isGiant ? rawMonId - 10000 : Math.floor(rawMonId)) : 0;
+ const monMeta = baseId > 0 ? rawMonsters.find(x => Math.floor(Number(x.id)) === baseId) : null;
+ const monName = s.name || s.mon_name || (monMeta ? `${isGiant ? '거대 ' : ''}${monMeta.name}` : (baseId > 0 ? `No.${baseId}` : '그림자 포켓몬'));
+ const zoneRaw = s.zone || s.zone_tag || s.map_id || '';
+ const unitLabel = zoneRaw ? resolveUnitNameByZone(zoneRaw) : '단원 미상';
+ const steps = Number(s.steps_walked ?? s.steps ?? s.purify_steps ?? 0) || 0;
+ const maxSteps = Number(s.max_steps || 100) || 100;
+ const qText = String(s.missedDesc || s.missed_desc || s.question || s.desc || s.qid || '').trim();
+ return {
+ monId: hasValidId ? rawMonId : key,
+ monName,
+ unitLabel,
+ steps,
+ maxSteps,
+ qText: qText || '오답 문항 상세 텍스트 미기록 (도주 시점 기록)'
+ };
+ });
+ }
+
+ function selectStudentHeatmapCell(sid, unitName, phase) {
+ stuDetailUnitFilter = unitName;
+ stuDetailPhaseFilter = Number(phase) || 0;
+ renderStudentWrongQuestionsList(sid);
+ document.querySelectorAll(`#stu-hm-tbody-${sid} .hm-cell`).forEach(td => td.classList.remove('hm-active'));
+ if (unitName !== 'all') {
+ const targetCell = document.querySelector(`#stu-hm-tbody-${sid} .hm-cell[data-unit="${CSS.escape(unitName)}"][data-phase="${stuDetailPhaseFilter}"]`);
+ if (targetCell) targetCell.classList.add('hm-active');
+ }
+ }
+
+ function renderStudentWrongQuestionsList(sid) {
+ const listEl = document.getElementById(`stu-wrong-q-list-${sid}`);
+ const titleEl = document.getElementById(`stu-wrong-q-title-${sid}`);
+ const resetBtn = document.getElementById(`stu-hm-reset-btn-${sid}`);
+ if (!listEl) return;
+
+ let filtered = [...stuDetailWrongItemsCache];
+ if (stuDetailUnitFilter !== 'all') {
+ filtered = filtered.filter(item => item.unit === stuDetailUnitFilter && (stuDetailPhaseFilter === 0 || item.phase === stuDetailPhaseFilter));
+ const stepLabel = stuDetailPhaseFilter > 0 ? ` · ${stuDetailPhaseFilter}단계` : ' · 전체 단계';
+ if (titleEl) titleEl.innerText = `📌 [📘 ${stuDetailUnitFilter}${stepLabel}] 오답 문항 (${filtered.length}문항)`;
+ if (resetBtn) resetBtn.style.display = 'inline-block';
+ } else {
+ if (titleEl) titleEl.innerText = `📌 단원별 개인 오답 문항 (전체 ${filtered.length}문항)`;
+ if (resetBtn) resetBtn.style.display = 'none';
+ }
+
+ if (filtered.length === 0) {
+ listEl.innerHTML = `<div style="font-size:12px; color:var(--muted); padding:10px; text-align:center;">해당 조건의 오답 문항이 없습니다.</div>`;
+ return;
+ }
+
+ listEl.innerHTML = filtered.map(item => {
+ const rate = item.att > 0 ? Math.round((item.wrg / item.att) * 100) : 100;
+ return `
+ <div class="q-item">
+ <div class="q-meta">
+ <span><b>📘 ${item.unit}</b> · ${item.phase}단계 ${item.topic ? '· ' + item.topic : ''}</span>
+ <span style="color:var(--red); font-weight:700;">오답 ${item.wrg}회 / 시도 ${item.att}회 (${rate}%)</span>
+ </div>
+ <div class="q-desc">${item.desc}</div>
+ </div>
+ `;
+ }).join('');
+ }
+
  function openStudentDetail(sid) {
  const u = rawUsers.find(x => String(x.student_id) === String(sid));
  if (!u) return;
- const inv = u.inventory || {};
- const shadows = inv.shadows || {};
- const qStats = inv.q_stats || {};
+ const inv = parseSafeInventory(u.inventory);
+ const qStats = parseSafeInventory(inv.q_stats);
  const battleById = {};
  rawBattles.forEach(b => {
  const id = String(b.qid || b.battle_id || b.id || '').trim();
  if (id) battleById[id] = b;
  });
 
- const shadowItems = Object.entries(shadows).map(([monId, s]) => {
- const m = rawMonsters.find(x => Number(x.id) === Math.floor(Number(monId)));
- return `<div class="q-item"><div class="q-meta"><span>🟣 ${m ? m.name : 'No.' + monId} (${s.zone || '-'})</span><span>정화 걸음: ${s.steps_walked || 0}/100보</span></div><div class="q-desc">${s.missedDesc || '문항 정보 없음'}</div></div>`;
- }).join('') || '<div style="font-size:12px; color:var(--muted);">미정화 그림자 포켓몬이 없습니다.</div>';
+ // 1. 미정화 그림자 포켓몬 파싱 (객체/배열/JSON 문자열 모두 호환)
+ const normalizedShadows = normalizeStudentShadows(inv.shadows);
+ const shadowItems = normalizedShadows.map(s => `
+ <div class="q-item">
+ <div class="q-meta">
+ <span>🟣 <b>${s.monName}</b> (${s.unitLabel})</span>
+ <span style="color:var(--purple); font-weight:700;">정화 걸음: ${s.steps}/${s.maxSteps}보</span>
+ </div>
+ <div class="q-desc">${s.qText}</div>
+ </div>
+ `).join('') || '<div style="font-size:12px; color:var(--muted);">미정화 그림자 포켓몬이 없습니다.</div>';
 
- const wrongQs = Object.entries(qStats)
- .filter(([, pair]) => (Number(pair[1]) || 0) > 0)
- .sort((a, b) => (Number(b[1][1]) || 0) - (Number(a[1][1]) || 0))
- .slice(0, 8)
- .map(([qid, pair]) => {
- const b = battleById[qid] || {};
- const uLabel = b.zone ? `📘 ${resolveUnitNameByZone(b.zone)}` : '-';
- return `<div class="q-item"><div class="q-meta"><span>${uLabel} · ${b.phase || 1}단계</span><span style="color:var(--red);">오답 ${pair[1]}회 / 시도 ${pair[0]}회</span></div><div class="q-desc">${b.question || b.desc || qid}</div></div>`;
- }).join('') || '<div style="font-size:12px; color:var(--muted);">누적 오답 문항 기록이 없습니다.</div>';
+ // 2. 학생 개별 단원별 × 난이도별 히트맵 & 단원별 오답 문항 집계
+ const stuMatrix = {};
+ const wrongList = [];
 
+ Object.entries(qStats).forEach(([qid, pair]) => {
+ const a = Number(Array.isArray(pair) ? pair[0] : (pair && pair.att)) || 0;
+ const w = Number(Array.isArray(pair) ? pair[1] : (pair && pair.wrg)) || 0;
+ const b = battleById[String(qid).trim()] || {};
+ const rawZ = String(b.zone || b.zone_tag || '').toLowerCase().trim();
+ const unitName = rawZ ? resolveUnitNameByZone(rawZ) : '기타 단원';
+ const phase = Math.min(3, Math.max(1, Number(b.phase) || 1));
+
+ if (!stuMatrix[unitName]) stuMatrix[unitName] = { 1: [0, 0], 2: [0, 0], 3: [0, 0] };
+ stuMatrix[unitName][phase][0] += a;
+ stuMatrix[unitName][phase][1] += w;
+
+ if (w > 0) {
+ wrongList.push({
+ qid: String(qid),
+ unit: unitName,
+ phase,
+ topic: String(b.sub_topic || b.subtopic || b['세부주제'] || '').trim(),
+ att: a,
+ wrg: w,
+ desc: String(b.question || b.desc || `문항 코드: ${qid}`)
+ });
+ }
+ });
+
+ // 그림자 포켓몬 도주 오답도 단원별 오답 목록에 함께 포함 (q_stats에 없는 경우 보완)
+ normalizedShadows.forEach(s => {
+ if (s.qText && !s.qText.startsWith('오답 문항 상세')) {
+ const alreadyExists = wrongList.some(w => w.desc === s.qText);
+ if (!alreadyExists) {
+ wrongList.push({
+ qid: `shadow_${s.monId}`,
+ unit: s.unitLabel,
+ phase: 1,
+ topic: `그림자 도주(${s.monName})`,
+ att: 1,
+ wrg: 1,
+ desc: s.qText
+ });
+ }
+ }
+ });
+
+ const sheetUnitOrder = [];
+ (rawMapMeta || []).forEach(m => {
+ const unit = String(m.unit || m['단원'] || '').trim();
+ if (unit && !sheetUnitOrder.includes(unit)) sheetUnitOrder.push(unit);
+ });
+ const stuUnits = Object.keys(stuMatrix).sort((a, b) => {
+ const ia = sheetUnitOrder.indexOf(a);
+ const ib = sheetUnitOrder.indexOf(b);
+ if (ia !== -1 && ib !== -1) return ia - ib;
+ if (ia !== -1) return -1;
+ if (ib !== -1) return 1;
+ return a.localeCompare(b, 'ko');
+ });
+
+ wrongList.sort((a, b) => {
+ const ua = stuUnits.indexOf(a.unit);
+ const ub = stuUnits.indexOf(b.unit);
+ if (ua !== ub) return ua - ub;
+ return (b.wrg - a.wrg) || (a.phase - b.phase);
+ });
+
+ stuDetailUnitFilter = 'all';
+ stuDetailPhaseFilter = 0;
+ stuDetailWrongItemsCache = wrongList;
+
+ const stuHeatmapRowsHtml = stuUnits.length === 0
+ ? `<tr><td colspan="4" style="text-align:center; color:var(--muted); padding:14px;">아직 누적된 문항 풀이 데이터가 없습니다.</td></tr>`
+ : stuUnits.map(uName => {
+ const safeU = uName.replace(/'/g, "\\'");
+ return `
+ <tr>
+ <td class="unit-cell" style="cursor:pointer; font-size:12px;" onclick="selectStudentHeatmapCell('${u.student_id}', '${safeU}', 0)">📘 ${uName}</td>
+ ${[1, 2, 3].map(p => {
+ const [a, w] = stuMatrix[uName][p];
+ const rate = a > 0 ? Math.round((w / a) * 100) : 0;
+ const cls = a === 0 ? 'hm-none' : (rate === 0 ? 'hm-good' : (rate < 40 ? 'hm-warn' : 'hm-bad'));
+ return `<td class="hm-cell ${cls}" data-unit="${uName}" data-phase="${p}" style="padding:6px 4px; font-size:11px;" onclick="selectStudentHeatmapCell('${u.student_id}', '${safeU}', ${p})">${a === 0 ? '-' : `${w}/${a} (${rate}%)`}</td>`;
+ }).join('')}
+ </tr>
+ `;
+ }).join('');
 
  const totalPartnerSolves = Object.values(inv.partner_solves || {}).reduce((a, b) => a + (Number(b) || 0), 0);
  const resettableCleared = getResettableClearedItems(u);
@@ -728,10 +903,33 @@
  <div style="font-size:12px; color:var(--muted);">
  도감 수집: <b>${(u.captured_ids || []).length}마리</b> · 보유 사탕: <b>🍬${u.candy_count || 0}개</b> · 최고 콤보: <b>${inv.max_combo || 0}연속</b> · 파트너 동행 풀이: <b>⚔️${totalPartnerSolves}문제</b>
  </div>
- <div style="font-size:13px; font-weight:700; color:var(--purple);">🟣 미정화 그림자 포켓몬 (최근 도주 오답)</div>
+ <div style="font-size:13px; font-weight:700; color:var(--purple);">🟣 미정화 그림자 포켓몬 (${normalizedShadows.length}마리 · 최근 도주 오답)</div>
  <div class="q-list" style="max-height:150px;">${shadowItems}</div>
- <div style="font-size:13px; font-weight:700; color:var(--accent);">📌 개인 최다 오답 문항</div>
- <div class="q-list" style="max-height:150px;">${wrongQs}</div>
+
+ <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+ <span style="font-size:13px; font-weight:700; color:var(--gold);">📊 개인 단원별 × 난이도별 오답 히트맵</span>
+ <button id="stu-hm-reset-btn-${u.student_id}" style="display:none; font-size:11px; padding:3px 8px;" onclick="selectStudentHeatmapCell('${u.student_id}', 'all', 0)">전체 단원 보기</button>
+ </div>
+ <div style="font-size:11px; color:var(--muted); margin-top:-6px;">※ 셀 또는 단원명을 클릭하면 아래에서 해당 단원의 오답 문항만 모아볼 수 있습니다.</div>
+ <div class="grant-box" style="padding:6px;">
+ <table class="hm-table">
+ <thead>
+ <tr>
+ <th style="text-align:left;">단원</th>
+ <th>1단계 (기초)</th>
+ <th>2단계 (응용)</th>
+ <th>3단계 (심화)</th>
+ </tr>
+ </thead>
+ <tbody id="stu-hm-tbody-${u.student_id}">${stuHeatmapRowsHtml}</tbody>
+ </table>
+ </div>
+
+ <div style="display:flex; justify-content:space-between; align-items:center;">
+ <span id="stu-wrong-q-title-${u.student_id}" style="font-size:13px; font-weight:700; color:var(--accent);">📌 단원별 개인 오답 문항</span>
+ </div>
+ <div class="q-list" id="stu-wrong-q-list-${u.student_id}" style="max-height:210px;"></div>
+
 
  <div style="font-size:13px; font-weight:700; color:var(--gold);">🍬 사탕 · 🏅 BP 지급</div>
  <div class="grant-box">
@@ -811,6 +1009,7 @@
  <div class="stu-dex-grid" id="stu-detail-dex-grid"></div>
  `;
 
+ renderStudentWrongQuestionsList(u.student_id);
  renderResetChecklist(u.student_id);
  renderDetailDexGrid(u.student_id);
  document.getElementById('student-detail-overlay').style.display = 'flex';
