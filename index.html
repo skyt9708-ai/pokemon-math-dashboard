@@ -153,6 +153,25 @@
  .reset-check-item input[type="checkbox"] {
  width: 15px; height: 15px; accent-color: var(--accent); flex-shrink: 0; cursor: pointer;
  }
+ .forced-unit-grid {
+ display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px;
+ max-height: 220px; overflow-y: auto; padding: 6px;
+ border: 1px solid var(--card-border); border-radius: 8px; background: #1e293b;
+ }
+ .forced-unit-card {
+ background: #0f172a; border: 1px solid var(--card-border); border-radius: 6px;
+ padding: 6px 8px; display: flex; flex-direction: column; gap: 5px;
+ }
+ .forced-phase-row {
+ display: flex; flex-wrap: wrap; gap: 6px; font-size: 11px;
+ }
+ .forced-phase-row label {
+ display: inline-flex; align-items: center; gap: 3px; cursor: pointer;
+ background: #1e293b; padding: 2px 6px; border-radius: 4px; border: 1px solid #334155;
+ }
+ .forced-phase-row input[type="checkbox"] {
+ accent-color: var(--accent); cursor: pointer;
+ }
  .stu-dex-card {
  background: #0f172a; border: 1px solid var(--card-border); border-radius: 8px;
  padding: 8px; display: flex; flex-direction: column; gap: 6px; font-size: 11.5px;
@@ -215,7 +234,7 @@
  <table class="hm-table">
  <thead>
  <tr>
- <th style="text-align:left;">단원(대륙)</th>
+ <th style="text-align:left;">단원</th>
  <th>1단계 (기초)</th>
  <th>2단계 (응용)</th>
  <th>3단계 (심화)</th>
@@ -303,11 +322,41 @@
 
  let rawUsers = [];
  let rawBattles = [];
+ let rawMapMeta = [];
  let rawMonsters = [];
  let rawQuests = [];
  let rawNpcs = [];
  let selectedZoneFilter = 'all';
  let selectedPhaseFilter = 0;
+
+ function resolveUnitNameByZone(rawZone) {
+ let z = String(rawZone || '').toLowerCase().trim();
+ if (!z) return '기타 단원';
+ if (z.startsWith('gym_')) z = z.replace(/^gym_/, '');
+ const zCompact = z.replace(/\s+/g, '');
+
+ const exact = (rawMapMeta || []).find(m => {
+ const mid = String(m.map_id || m.id || '').toLowerCase().trim();
+ return mid === z || mid.replace(/\s+/g, '') === zCompact;
+ });
+ if (exact && String(exact.unit || exact['단원'] || '').trim()) {
+ return String(exact.unit || exact['단원']).trim();
+ }
+
+ const aliasPrefix = { dragontower: 'sky', dragon: 'sky', grass_sand: 'sand', volcanocave: 'volcano' };
+ const mappedKey = aliasPrefix[zCompact] || zCompact;
+
+ const partial = (rawMapMeta || []).find(m => {
+ const mid = String(m.map_id || m.id || '').toLowerCase().trim().replace(/\s+/g, '');
+ const b = String(m.biome || '').toLowerCase().trim();
+ return (mid && (mappedKey.startsWith(mid) || mid.startsWith(mappedKey))) || (b && b === mappedKey);
+ });
+ if (partial && String(partial.unit || partial['단원'] || '').trim()) {
+ return String(partial.unit || partial['단원']).trim();
+ }
+
+ return ZONE_NAMES[z] || ZONE_NAMES[mappedKey] || String(rawZone || '').toUpperCase();
+ }
 
  function getKSTToday() {
  const now = new Date();
@@ -378,6 +427,7 @@
  }
  rawUsers = (res.users || []).filter(u => String(u.student_id || '').trim().length >= 4);
  rawBattles = res.battles || [];
+ rawMapMeta = res.mapMeta || [];
  rawMonsters = res.monsters || [];
  rawQuests = res.quests || [];
  rawNpcs = res.npcs || [];
@@ -447,13 +497,13 @@
  attempts += a;
  wrongs += w;
  const b = battleById[qid];
- const z = b ? String(b.zone || b.zone_tag || 'grass').toLowerCase().trim() : 'grass';
- zoneWrongs[z] = (zoneWrongs[z] || 0) + w;
+ const uName = resolveUnitNameByZone(b ? (b.zone || b.zone_tag || 'grass') : 'grass');
+ zoneWrongs[uName] = (zoneWrongs[uName] || 0) + w;
  });
  shadowList.forEach(([, s]) => {
  if (s && s.zone) {
- const z = String(s.zone).toLowerCase().trim();
- zoneWrongs[z] = (zoneWrongs[z] || 0) + 1;
+ const uName = resolveUnitNameByZone(s.zone);
+ zoneWrongs[uName] = (zoneWrongs[uName] || 0) + 1;
  }
  });
 
@@ -516,15 +566,16 @@
  const w = Number(pair[1]) || 0;
  const row = battleById[qid];
  if (!row) return;
- const z = String(row.zone || row.zone_tag || 'grass').toLowerCase().trim();
+ const rawZ = String(row.zone || row.zone_tag || 'grass').toLowerCase().trim();
+ const uName = resolveUnitNameByZone(rawZ);
  const p = Math.min(3, Math.max(1, Number(row.phase) || 1));
 
- if (!matrix[z]) matrix[z] = { 1: [0, 0], 2: [0, 0], 3: [0, 0] };
- matrix[z][p][0] += a;
- matrix[z][p][1] += w;
+ if (!matrix[uName]) matrix[uName] = { 1: [0, 0], 2: [0, 0], 3: [0, 0] };
+ matrix[uName][p][0] += a;
+ matrix[uName][p][1] += w;
 
  if (w > 0) {
- if (!qAgg[qid]) qAgg[qid] = { qid, zone: z, phase: p, row, att: 0, wrg: 0, students: new Set() };
+ if (!qAgg[qid]) qAgg[qid] = { qid, zone: rawZ, unit: uName, phase: p, row, att: 0, wrg: 0, students: new Set() };
  qAgg[qid].att += a;
  qAgg[qid].wrg += w;
  qAgg[qid].students.add(`${u.student_id} ${u.student_name}`);
@@ -532,38 +583,55 @@
  });
  });
 
- const zoneOrder = Object.keys(matrix);
+ const sheetUnitOrder = [];
+ (rawMapMeta || []).forEach(m => {
+ const u = String(m.unit || m['단원'] || '').trim();
+ if (u && !sheetUnitOrder.includes(u)) sheetUnitOrder.push(u);
+ });
+ const unitOrder = Object.keys(matrix).sort((a, b) => {
+ const ia = sheetUnitOrder.indexOf(a);
+ const ib = sheetUnitOrder.indexOf(b);
+ if (ia !== -1 && ib !== -1) return ia - ib;
+ if (ia !== -1) return -1;
+ if (ib !== -1) return 1;
+ return a.localeCompare(b, 'ko');
+ });
+
  let topWeakUnit = '-';
  let topWeakVal = 0;
- zoneOrder.forEach(z => {
- const wSum = matrix[z][1][1] + matrix[z][2][1] + matrix[z][3][1];
- if (wSum > topWeakVal) { topWeakVal = wSum; topWeakUnit = `${ZONE_NAMES[z] || z} (${wSum}회)`; }
+ unitOrder.forEach(uName => {
+ const wSum = matrix[uName][1][1] + matrix[uName][2][1] + matrix[uName][3][1];
+ if (wSum > topWeakVal) { topWeakVal = wSum; topWeakUnit = `${uName} (${wSum}회)`; }
  });
  document.getElementById('kpi-weak-unit').innerText = `최다 오답 단원: ${topWeakUnit}`;
 
  const hmBody = document.getElementById('heatmap-tbody');
- hmBody.innerHTML = zoneOrder.length === 0
+ hmBody.innerHTML = unitOrder.length === 0
  ? `<tr><td colspan="4" style="text-align:center; color:var(--muted); padding:24px;">아직 누적된 문항별 오답 통계가 없습니다.</td></tr>`
- : zoneOrder.map(z => `
+ : unitOrder.map(uName => {
+ const safeU = uName.replace(/'/g, "\\'");
+ return `
  <tr>
- <td class="unit-cell">${ZONE_NAMES[z] || z}</td>
+ <td class="unit-cell" style="cursor:pointer;" onclick="selectHeatmapCell('${safeU}', 0)">📘 ${uName}</td>
  ${[1, 2, 3].map(p => {
- const [a, w] = matrix[z][p];
+ const [a, w] = matrix[uName][p];
  const rate = a > 0 ? Math.round((w / a) * 100) : 0;
  const cls = a === 0 ? 'hm-none' : (rate === 0 ? 'hm-good' : (rate < 40 ? 'hm-warn' : 'hm-bad'));
- const activeCls = (selectedZoneFilter === z && selectedPhaseFilter === p) ? 'hm-active' : '';
- return `<td class="hm-cell ${cls} ${activeCls}" onclick="selectHeatmapCell('${z}', ${p})">${a === 0 ? '-' : `${w}/${a} (${rate}%)`}</td>`;
+ const activeCls = (selectedZoneFilter === uName && selectedPhaseFilter === p) ? 'hm-active' : '';
+ return `<td class="hm-cell ${cls} ${activeCls}" onclick="selectHeatmapCell('${safeU}', ${p})">${a === 0 ? '-' : `${w}/${a} (${rate}%)`}</td>`;
  }).join('')}
  </tr>
- `).join('');
+ `;
+ }).join('');
 
  // 3. 문항 분석 리스트 렌더링
  const qListEl = document.getElementById('question-analysis-list');
  const qTitleEl = document.getElementById('q-panel-title');
  let qItems = Object.values(qAgg);
  if (selectedZoneFilter !== 'all') {
- qItems = qItems.filter(q => q.zone === selectedZoneFilter && (selectedPhaseFilter === 0 || q.phase === selectedPhaseFilter));
- qTitleEl.innerText = `🔍 [${ZONE_NAMES[selectedZoneFilter] || selectedZoneFilter} · ${selectedPhaseFilter}단계] 오답 문항`;
+ qItems = qItems.filter(q => q.unit === selectedZoneFilter && (selectedPhaseFilter === 0 || q.phase === selectedPhaseFilter));
+ const stepLabel = selectedPhaseFilter > 0 ? ` · ${selectedPhaseFilter}단계` : ' · 전체 단계';
+ qTitleEl.innerText = `🔍 [📘 ${selectedZoneFilter}${stepLabel}] 오답 문항`;
  } else {
  qTitleEl.innerText = `🔍 다빈도 오답 문항 분석 (TOP 10)`;
  }
@@ -577,7 +645,7 @@
  return `
  <div class="q-item">
  <div class="q-meta">
- <span><b>${ZONE_NAMES[q.zone] || q.zone}</b> · ${q.phase}단계 ${topic ? '· ' + topic : ''}</span>
+ <span><b>📘 ${q.unit}</b> · ${q.phase}단계 ${topic ? '· ' + topic : ''}</span>
  <span style="color:var(--red); font-weight:700;">오답 ${q.wrg}회 / 시도 ${q.att}회 (${rate}%)</span>
  </div>
  <div class="q-desc">${String(q.row.question || q.row.desc || '')}</div>
@@ -585,7 +653,6 @@
  </div>
  `;
  }).join('');
-
  // 4. 학생별 테이블 렌더링
  let filteredStu = enriched.filter(u =>
  !keyword || String(u.student_id).includes(keyword) || String(u.student_name).toLowerCase().includes(keyword)
@@ -645,8 +712,10 @@
  .slice(0, 8)
  .map(([qid, pair]) => {
  const b = battleById[qid] || {};
- return `<div class="q-item"><div class="q-meta"><span>${ZONE_NAMES[String(b.zone || '').toLowerCase()] || b.zone || '-'} · ${b.phase || 1}단계</span><span style="color:var(--red);">오답 ${pair[1]}회 / 시도 ${pair[0]}회</span></div><div class="q-desc">${b.question || b.desc || qid}</div></div>`;
+ const uLabel = b.zone ? `📘 ${resolveUnitNameByZone(b.zone)}` : '-';
+ return `<div class="q-item"><div class="q-meta"><span>${uLabel} · ${b.phase || 1}단계</span><span style="color:var(--red);">오답 ${pair[1]}회 / 시도 ${pair[0]}회</span></div><div class="q-desc">${b.question || b.desc || qid}</div></div>`;
  }).join('') || '<div style="font-size:12px; color:var(--muted);">누적 오답 문항 기록이 없습니다.</div>';
+
 
  const totalPartnerSolves = Object.values(inv.partner_solves || {}).reduce((a, b) => a + (Number(b) || 0), 0);
  const resettableCleared = getResettableClearedItems(u);
@@ -682,16 +751,21 @@
  </div>
  </div>
 
- <div style="font-size:13px; font-weight:700; color:var(--accent);">🗺️ 특정 맵 문제만 출제 설정</div>
+ <div style="font-size:13px; font-weight:700; color:var(--accent);">🗺️ 단원 · 난이도 다중 선택 강제 출제 설정</div>
  <div class="grant-box">
+ <div style="font-size:11px; color:var(--muted); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:4px;">
+ <span>현재 설정: <b id="forced-status-label-${u.student_id}" style="color:var(--gold);">${formatForcedZoneLabel(inv.forced_question_zone)}</b></span>
+ <div style="display:flex; gap:4px;">
+ <button type="button" onclick="toggleAllForcedChecks('${u.student_id}', true)" style="padding:3px 7px; font-size:11px;">전체선택</button>
+ <button type="button" onclick="toggleAllForcedChecks('${u.student_id}', false)" style="padding:3px 7px; font-size:11px;">선택해제</button>
+ </div>
+ </div>
+ <div class="forced-unit-grid" id="forced-unit-grid-${u.student_id}">
+ ${buildForcedUnitCheckboxesHtml(u.student_id, inv.forced_question_zone)}
+ </div>
  <div class="grant-row">
- <select id="forced-zone-select-${u.student_id}" style="flex:1; min-width:170px;">
- <option value="all" ${!inv.forced_question_zone ? 'selected' : ''}>해제 (현재 맵/구역 자동 출제)</option>
- ${Object.entries(ZONE_NAMES).map(([zk, zl]) => `
- <option value="${zk}" ${String(inv.forced_question_zone || '').toLowerCase() === zk ? 'selected' : ''}>${zl} 문제만 출제</option>
- `).join('')}
- </select>
- <button class="btn-primary" onclick="applyForcedQuestionZone('${u.student_id}')">적용</button>
+ <button type="button" class="btn-primary" style="flex:1;" onclick="applyForcedQuestionZone('${u.student_id}')">선택한 단원·난이도만 출제 적용</button>
+ <button type="button" class="btn-danger" onclick="clearForcedQuestionZone('${u.student_id}')">고정 해제 (자동출제)</button>
  </div>
  </div>
 
@@ -769,6 +843,9 @@
  const bpValEl = document.getElementById('detail-bp-val');
  if (bpValEl) bpValEl.innerText = String(Number(rawUsers[idx].inventory?.bp) || 0);
 
+ const forcedLabelEl = document.getElementById(`forced-status-label-${sid}`);
+ if (forcedLabelEl) forcedLabelEl.innerText = formatForcedZoneLabel(rawUsers[idx].inventory?.forced_question_zone);
+
  if (typeof renderResetChecklist === 'function') {
  renderResetChecklist(sid);
  }
@@ -836,14 +913,94 @@
  else grantCurrency(sid, 0, rawVal);
  }
 
- function applyForcedQuestionZone(sid) {
- const sel = document.getElementById(`forced-zone-select-${sid}`);
- const zoneVal = sel ? sel.value : 'all';
- const label = zoneVal === 'all' ? '전체 맵 자동 출제' : (ZONE_NAMES[zoneVal] || zoneVal);
+ function getAllDashboardUnits() {
+ const units = [];
+ (rawMapMeta || []).forEach(m => {
+ const u = String(m.unit || m['단원'] || '').trim();
+ if (u && !units.includes(u)) units.push(u);
+ });
+ if (units.length === 0) {
+ Object.values(ZONE_NAMES).forEach(z => { if (!units.includes(z)) units.push(z); });
+ }
+ return units;
+ }
+
+ function parseForcedTokens(rawVal) {
+ const s = String(rawVal || '').trim();
+ if (!s || s === 'all' || s === 'none') return [];
+ if (s.startsWith('multi:')) {
+ return s.slice(6).split(';').map(x => x.trim()).filter(Boolean);
+ }
+ if (s.startsWith('unit:')) {
+ const [u, p] = s.slice(5).split('|');
+ if (!u) return [];
+ return (!p || p === 'all') ? [`${u}@1`, `${u}@2`, `${u}@3`] : [`${u}@${p}`];
+ }
+ return [s];
+ }
+
+ function formatForcedZoneLabel(rawVal) {
+ const tokens = parseForcedTokens(rawVal);
+ if (tokens.length === 0) return '해제 (현재 맵/구역 자동 출제)';
+ const pNames = { '1': '하(1단계)', '2': '중(2단계)', '3': '상(3단계)' };
+ return tokens.map(t => {
+ if (t.includes('@')) {
+ const [u, p] = t.split('@');
+ return `${u}[${pNames[p] || p}]`;
+ }
+ return ZONE_NAMES[t] || t;
+ }).join(', ');
+ }
+
+ function buildForcedUnitCheckboxesHtml(sid, currentRawVal) {
+ const units = getAllDashboardUnits();
+ const activeTokens = new Set(parseForcedTokens(currentRawVal));
+ const phaseLabels = [
+ { p: '1', text: '하(1)' },
+ { p: '2', text: '중(2)' },
+ { p: '3', text: '상(3)' }
+ ];
+
+ return units.map(unitName => `
+ <div class="forced-unit-card">
+ <div style="font-size:12px; font-weight:700; color:#f8fafc;">📘 ${unitName}</div>
+ <div class="forced-phase-row">
+ ${phaseLabels.map(ph => {
+ const token = `${unitName}@${ph.p}`;
+ const checked = activeTokens.has(token) ? 'checked' : '';
+ return `<label><input type="checkbox" class="forced-unit-cb-${sid}" value="${token}" ${checked}>${ph.text}</label>`;
+ }).join('')}
+ </div>
+ </div>
+ `).join('');
+ }
+
+ function toggleAllForcedChecks(sid, checked) {
+ document.querySelectorAll(`.forced-unit-cb-${sid}`).forEach(cb => {
+ cb.checked = !!checked;
+ });
+ }
+
+ function clearForcedQuestionZone(sid) {
+ toggleAllForcedChecks(sid, false);
  sendAdminGrantPayload(
  sid,
- { op: 'set_forced_zone', forced_zone: zoneVal },
- `출제 맵 설정 완료: ${label}`
+ { op: 'set_forced_zone', forced_zone: 'all' },
+ '강제 출제 해제 완료 (현재 맵/구역 자동 출제)'
+ );
+ }
+
+ function applyForcedQuestionZone(sid) {
+ const checked = [...document.querySelectorAll(`.forced-unit-cb-${sid}:checked`)].map(cb => cb.value);
+ if (checked.length === 0) {
+ clearForcedQuestionZone(sid);
+ return;
+ }
+ const encoded = `multi:${checked.join(';')}`;
+ sendAdminGrantPayload(
+ sid,
+ { op: 'set_forced_zone', forced_zone: encoded },
+ `출제 설정 완료 (${checked.length}개 항목):\n${formatForcedZoneLabel(encoded)}`
  );
  }
 
