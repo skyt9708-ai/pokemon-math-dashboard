@@ -810,7 +810,8 @@
  Object.entries(qStats).forEach(([qid, pair]) => {
  const a = Number(Array.isArray(pair) ? pair[0] : (pair && pair.att)) || 0;
  const w = Number(Array.isArray(pair) ? pair[1] : (pair && pair.wrg)) || 0;
- const b = battleById[String(qid).trim()] || {};
+ const b = battleById[String(qid).trim()];
+ if (!b) return;
  const rawZ = String(b.zone || b.zone_tag || '').toLowerCase().trim();
  const unitName = rawZ ? resolveUnitNameByZone(rawZ) : '기타 단원';
  const phase = Math.min(3, Math.max(1, Number(b.phase) || 1));
