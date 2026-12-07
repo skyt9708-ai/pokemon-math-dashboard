@@ -1362,15 +1362,22 @@
  }).slice(0, 100);
 
  grid.innerHTML = list.map(m => {
- const baseId = Math.floor(Number(m.id));
- const giantId = 10000 + baseId;
+ const idNum = Number(m.id);
+ const isSpecial100k = idNum >= 100000;
+ const baseId = isSpecial100k ? idNum : Math.floor(idNum);
+ const giantId = isSpecial100k ? idNum : (10000 + baseId);
  const ownedShinyId = captured.find(c => Math.floor(c) === baseId && c % 1 > 0);
- const hasNormal = captured.includes(baseId);
- const hasGiant = captured.includes(giantId);
- const hasShinyForm = shinies.includes(baseId) || shinies.includes(giantId) || Boolean(ownedShinyId) || Boolean(inv.giant_shinies && inv.giant_shinies[giantId]);
+ const hasNormal = isSpecial100k ? false : captured.includes(baseId);
+ const hasGiant = isSpecial100k
+ ? captured.some(c => Math.floor(Number(c)) === baseId)
+ : captured.includes(giantId);
+ const hasShinyForm = shinies.includes(baseId)
+ || shinies.includes(giantId)
+ || Boolean(ownedShinyId)
+ || Boolean(inv.giant_shinies && (inv.giant_shinies[giantId] ?? inv.giant_shinies[baseId]));
  const isOwned = hasNormal || hasGiant || hasShinyForm;
  const upgradeTargetId = hasGiant ? giantId : ((!hasNormal && ownedShinyId) ? ownedShinyId : baseId);
- const upgLv = Number(upgrades[giantId] ?? (ownedShinyId ? upgrades[ownedShinyId] : undefined) ?? upgrades[baseId] ?? 0);
+ const upgLv = Number(upgrades[giantId] ?? upgrades[baseId] ?? (ownedShinyId ? upgrades[ownedShinyId] : undefined) ?? 0);
  const sprite = m.sprite || `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${baseId}.png`;
 
  return `
