@@ -894,18 +894,34 @@
  }).join('');
 
  const totalPartnerSolves = Object.values(inv.partner_solves || {}).reduce((a, b) => a + (Number(b) || 0), 0);
- const resettableCleared = getResettableClearedItems(u);
+  const resettableCleared = getResettableClearedItems(u);
+  const summaryReport = buildStudentSummaryReport(u, inv, stuMatrix, wrongList, normalizedShadows, totalPartnerSolves);
 
- document.getElementById('student-detail-body').innerHTML = `
- <div style="display:flex; justify-content:space-between; align-items:center;">
- <h3 style="font-size:16px; color:var(--gold);">🧑‍🎓 ${u.student_id} ${u.student_name} 개별 학습 리포트</h3>
- <button onclick="document.getElementById('student-detail-overlay').style.display='none'">닫기</button>
- </div>
- <div style="font-size:12px; color:var(--muted);">
- 도감 수집: <b>${(u.captured_ids || []).length}마리</b> · 보유 사탕: <b>🍬${u.candy_count || 0}개</b> · 최고 콤보: <b>${inv.max_combo || 0}연속</b> · 파트너 동행 풀이: <b>⚔️${totalPartnerSolves}문제</b>
- </div>
- <div style="font-size:13px; font-weight:700; color:var(--purple);">🟣 미정화 그림자 포켓몬 (${normalizedShadows.length}마리 · 최근 도주 오답)</div>
- <div class="q-list" style="max-height:150px;">${shadowItems}</div>
+  document.getElementById('student-detail-body').innerHTML = `
+  <div style="display:flex; justify-content:space-between; align-items:center;">
+  <h3 style="font-size:16px; color:var(--gold);">🧑‍🎓 ${u.student_id} ${u.student_name} 개별 학습 리포트</h3>
+  <button onclick="document.getElementById('student-detail-overlay').style.display='none'">닫기</button>
+  </div>
+  <div style="font-size:12px; color:var(--muted);">
+  도감 수집: <b>${(u.captured_ids || []).length}마리</b> · 보유 사탕: <b>🍬${u.candy_count || 0}개</b> · 최고 콤보: <b>${inv.max_combo || 0}연속</b> · 파트너 동행 풀이: <b>⚔️${totalPartnerSolves}문제</b>
+  </div>
+
+  <div style="font-size:13px; font-weight:700; color:var(--gold);">📑 학생별 학습 요약 리포트</div>
+  <div class="grant-box">
+  <div class="grant-row">
+  <span class="tag tag-green">${summaryReport.learningType}</span>
+  <span class="tag tag-yellow">강점: ${summaryReport.strengthLabel}</span>
+  <span class="tag tag-red">보완: ${summaryReport.weakLabel}</span>
+  </div>
+  <textarea id="stu-summary-report-text-${u.student_id}" rows="9" style="width:100%; background:#1e293b; color:#f8fafc; border:1px solid var(--card-border); border-radius:8px; padding:8px 10px; font-size:12px; line-height:1.5; resize:vertical;">${summaryReport.fullText}</textarea>
+  <div class="grant-row">
+  <button type="button" class="btn-primary" onclick="copyStudentSummaryReport('${u.student_id}')">📋 리포트 복사</button>
+  <button type="button" class="btn-green" onclick="applyWeaknessForcedFromReport('${u.student_id}', '${summaryReport.weakUnitForForce.replace(/'/g, "\\'")}', ${summaryReport.weakPhaseForForce})">🎯 취약단원 맞춤 출제 적용</button>
+  </div>
+  </div>
+
+  <div style="font-size:13px; font-weight:700; color:var(--purple);">🟣 미정화 그림자 포켓몬 (${normalizedShadows.length}마리 · 최근 도주 오답)</div>
+  <div class="q-list" style="max-height:150px;">${shadowItems}</div>
 
  <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
  <span style="font-size:13px; font-weight:700; color:var(--gold);">📊 개인 단원별 × 난이도별 오답 히트맵</span>
@@ -1011,10 +1027,141 @@
  `;
 
  renderStudentWrongQuestionsList(u.student_id);
- renderResetChecklist(u.student_id);
- renderDetailDexGrid(u.student_id);
- document.getElementById('student-detail-overlay').style.display = 'flex';
- }
+  renderResetChecklist(u.student_id);
+  renderDetailDexGrid(u.student_id);
+  document.getElementById('student-detail-overlay').style.display = 'flex';
+  }
+
+  function buildStudentSummaryReport(u, inv, stuMatrix, wrongList, normalizedShadows, totalPartnerSolves) {
+  let totAtt = 0;
+  let totWrg = 0;
+  const phaseAcc = { 1: { a: 0, w: 0 }, 2: { a: 0, w: 0 }, 3: { a: 0, w: 0 } };
+  const unitPerf = [];
+
+  Object.entries(stuMatrix || {}).forEach(([unitName, pMap]) => {
+  let uAtt = 0;
+  let uWrg = 0;
+  let worstPhase = 1;
+  let worstPhaseRate = -1;
+
+  [1, 2, 3].forEach(p => {
+  const pair = (pMap && pMap[p]) || [0, 0];
+  const a = Number(pair[0]) || 0;
+  const w = Number(pair[1]) || 0;
+  uAtt += a;
+  uWrg += w;
+  totAtt += a;
+  totWrg += w;
+  phaseAcc[p].a += a;
+  phaseAcc[p].w += w;
+  if (a > 0) {
+  const r = w / a;
+  if (r > worstPhaseRate) {
+  worstPhaseRate = r;
+  worstPhase = p;
+  }
+  }
+  });
+
+  if (uAtt > 0) {
+  const accPct = Math.round(((uAtt - uWrg) / uAtt) * 100);
+  const wrgPct = Math.round((uWrg / uAtt) * 100);
+  unitPerf.push({ unitName, uAtt, uWrg, accPct, wrgPct, worstPhase });
+  }
+  });
+
+  const overallAcc = totAtt > 0 ? Math.round(((totAtt - totWrg) / totAtt) * 100) : 0;
+  const p1Acc = phaseAcc[1].a > 0 ? `${Math.round(((phaseAcc[1].a - phaseAcc[1].w) / phaseAcc[1].a) * 100)}%` : '-';
+  const p2Acc = phaseAcc[2].a > 0 ? `${Math.round(((phaseAcc[2].a - phaseAcc[2].w) / phaseAcc[2].a) * 100)}%` : '-';
+  const p3Acc = phaseAcc[3].a > 0 ? `${Math.round(((phaseAcc[3].a - phaseAcc[3].w) / phaseAcc[3].a) * 100)}%` : '-';
+
+  let learningType = '탐험·진단 초기 단계';
+  if (totAtt >= 10) {
+  const p1Num = phaseAcc[1].a > 0 ? ((phaseAcc[1].a - phaseAcc[1].w) / phaseAcc[1].a) * 100 : 100;
+  const p23Att = phaseAcc[2].a + phaseAcc[3].a;
+  const p23Wrg = phaseAcc[2].w + phaseAcc[3].w;
+  const p23Acc = p23Att > 0 ? ((p23Att - p23Wrg) / p23Att) * 100 : 0;
+
+  if (p1Num < 65) learningType = '기초 개념 보강형';
+  else if (p23Acc >= 75 && phaseAcc[3].a >= 5) learningType = '기초 탄탄·심화 도전형';
+  else learningType = '응용 도약 필요형';
+  }
+
+  const strengthCandidates = unitPerf.filter(x => x.uAtt >= 3 && x.accPct >= 80).sort((a, b) => b.accPct - a.accPct || b.uAtt - a.uAtt);
+  const strengthLabel = strengthCandidates.length > 0
+  ? `${strengthCandidates[0].unitName}(${strengthCandidates[0].accPct}%)`
+  : (unitPerf.length > 0 ? `${[...unitPerf].sort((a, b) => b.accPct - a.accPct)[0].unitName}(${[...unitPerf].sort((a, b) => b.accPct - a.accPct)[0].accPct}%)` : '집계 전');
+
+  const weakCandidates = [...unitPerf].filter(x => x.uWrg > 0).sort((a, b) => b.wrgPct - a.wrgPct || b.uWrg - a.uWrg);
+  const topWeak = weakCandidates[0] || null;
+  const weakLabel = topWeak ? `${topWeak.unitName} ${topWeak.worstPhase}단계(오답 ${topWeak.wrgPct}%)` : '특이 오답 없음';
+  const weakUnitForForce = topWeak ? topWeak.unitName : '';
+  const weakPhaseForForce = topWeak ? topWeak.worstPhase : 1;
+
+  const topTopics = [...new Set((wrongList || []).filter(w => !topWeak || w.unit === topWeak.unitName).map(w => w.topic).filter(Boolean))].slice(0, 2);
+  const topicText = topTopics.length > 0 ? ` · 주요 개념: ${topTopics.join(', ')}` : '';
+
+  const purifiedCnt = Array.isArray(inv.purified) ? inv.purified.length : 0;
+  const shadowCnt = Array.isArray(normalizedShadows) ? normalizedShadows.length : 0;
+  const attDays = Array.isArray(inv.attendance) ? inv.attendance.length : 0;
+
+  const fullText = [
+  `[${u.student_id} ${u.student_name} 학습 요약 리포트]`,
+  `■ 종합 현황: 누적 ${totAtt}문항 풀이 (정답률 ${overallAcc}% · 최고 ${inv.max_combo || 0}연속 · 출석 ${attDays}일 · 동행 ${totalPartnerSolves}제)`,
+  `■ 단계별 정답률: 1단계 ${p1Acc} / 2단계 ${p2Acc} / 3단계 ${p3Acc} (${learningType})`,
+  `■ 강점 영역: ${strengthLabel}`,
+  `■ 보완 영역: ${weakLabel}${topicText}`,
+  `■ 오답 교정: 정화 완료 ${purifiedCnt}마리 / 미정화 그림자 ${shadowCnt}마리`,
+  ``,
+  `[수업 관찰·세특 기초 초안]`,
+  `${u.student_name} 학생은 디지털 기반 수학 탐구 활동에 참여하며 누적 ${totAtt}문항을 풀이함. ${strengthLabel} 영역에서 안정적인 이해를 보였으며, ${weakLabel} 문항에서는 오답 정화 및 재도전 과정을 통해 개념을 점검하며 학습 완성도를 높여 나감.`
+  ].join('\n');
+
+  return {
+  learningType,
+  strengthLabel,
+  weakLabel,
+  weakUnitForForce,
+  weakPhaseForForce,
+  fullText
+  };
+  }
+
+  function copyStudentSummaryReport(sid) {
+  const ta = document.getElementById(`stu-summary-report-text-${sid}`);
+  const text = ta ? ta.value : '';
+  if (!text) return;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+  navigator.clipboard.writeText(text)
+  .then(() => alert('학습 요약 리포트가 클립보드에 복사되었습니다.'))
+  .catch(() => {
+  ta.select();
+  document.execCommand('copy');
+  alert('학습 요약 리포트가 복사되었습니다.');
+  });
+  } else {
+  ta.select();
+  document.execCommand('copy');
+  alert('학습 요약 리포트가 복사되었습니다.');
+  }
+  }
+
+  function applyWeaknessForcedFromReport(sid, unitName, phaseNum) {
+  if (!unitName) {
+  alert('취약 단원이 아직 집계되지 않았습니다. 아래에서 직접 선택해 적용하세요.');
+  return;
+  }
+  const targetToken = `${unitName}@${phaseNum || 1}`;
+  toggleAllForcedChecks(sid, false);
+  const cb = [...document.querySelectorAll(`.forced-unit-cb-${sid}`)].find(el => el.value === targetToken);
+  if (cb) cb.checked = true;
+  sendAdminGrantPayload(
+  sid,
+  { op: 'set_forced_zone', forced_zone: `multi:${targetToken}` },
+  `취약단원 맞춤 출제 적용 완료: ${formatForcedZoneLabel(`multi:${targetToken}`)}`
+  );
+  }
+
 
  function applyRewardToStudentState(sid, res) {
  const idx = rawUsers.findIndex(x => String(x.student_id) === String(sid));
